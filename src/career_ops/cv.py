@@ -33,8 +33,41 @@ def _load_profile_data(root: Path) -> dict:
 
         data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except Exception as exc:
+        click.secho(f"[WARNING] Failed to load {profile_path}: {exc}", fg="yellow", err=True)
         return {}
+
+
+def _get_candidate_section(profile_data: dict) -> dict:
+    """Return the candidate mapping from profile_data, or an empty dict."""
+    cand = profile_data.get("candidate")
+    return cand if isinstance(cand, dict) else {}
+
+
+def _get_candidate_slug(profile_data: dict) -> str:
+    """Derive a safe lowercase first-name slug from profile_data, defaulting to 'candidate'."""
+    from .utils import slugify_token
+
+    full_name = _get_candidate_section(profile_data).get("full_name")
+    parts = str(full_name or "").strip().split()
+    return (slugify_token(parts[0]) or "candidate") if parts else "candidate"
+
+
+def _normalize_url(url: str | None) -> str | None:
+    """Trim, ensure scheme (case-insensitive), and strip trailing slashes from a URL."""
+    if not url:
+        return None
+    cleaned = str(url).strip().rstrip("/")
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower in ("http://", "https://", "http:", "https:"):
+        return None
+    if lower.startswith("https://"):
+        return f"https://{cleaned[8:]}"
+    if lower.startswith("http://"):
+        return f"http://{cleaned[7:]}"
+    return f"https://{cleaned}"
 
 
 @cv_cmd.command("render")
@@ -88,13 +121,9 @@ def render_subcmd(
             click.secho(f"[ERROR] vaga_id '{vaga_id}' not found in database.", fg="red", err=True)
             sys.exit(1)
         seq = vaga.get("seq_num") or 1
-        from .utils import build_cv_filename, slugify_token
+        from .utils import build_cv_filename
 
-        candidate_slug = "candidate"
-        full_name = profile_data.get("candidate", {}).get("full_name", "")
-        if full_name:
-            first = str(full_name).strip().split()[0]
-            candidate_slug = slugify_token(first) or "candidate"
+        candidate_slug = _get_candidate_slug(profile_data)
 
         filename = build_cv_filename(seq, candidate_slug, vaga.get("role"), vaga.get("company"))
         from .config import get_cv_output_dir
@@ -113,42 +142,69 @@ def render_subcmd(
         click.secho(f"[ERROR] Invalid CV payload schema: {exc}", fg="red", err=True)
         sys.exit(1)
 
-    def _normalize_url(url: str) -> str:
-        cleaned = url.strip()
-        if cleaned and not cleaned.startswith(("http://", "https://")):
-            return f"https://{cleaned}"
-        return cleaned
+    github_url = _normalize_url(cv_data.contact.github_url)
+    portfolio_url = _normalize_url(cv_data.contact.portfolio_url)
 
-    if not cv_data.contact.github_url:
-        if cv_data.contact.portfolio_url and "github.com" in cv_data.contact.portfolio_url.lower():
-            cv_data.contact.github_url = _normalize_url(cv_data.contact.portfolio_url)
-            cv_data.contact.portfolio_url = None
+    if not github_url:
+        if portfolio_url and "github.com" in portfolio_url.lower():
+            github_url = portfolio_url
+            portfolio_url = None
         else:
-            github_val = str(profile_data.get("candidate", {}).get("github") or "").strip()
-            if github_val:
-                cv_data.contact.github_url = _normalize_url(github_val)
-    else:
-        cv_data.contact.github_url = _normalize_url(cv_data.contact.github_url)
+            profile_github = _get_candidate_section(profile_data).get("github")
+            github_url = _normalize_url(str(profile_github) if profile_github is not None else None)
+
+    if github_url and portfolio_url and portfolio_url.lower() == github_url.lower():
+        portfolio_url = None
+
+    cv_data.contact.github_url = github_url
+    cv_data.contact.portfolio_url = portfolio_url
 
     cv_rules = profile_data.get("cv_rules") or {}
     exact_bullet_rules = cv_rules.get("company_exact_bullets") if isinstance(cv_rules, dict) else None
     if isinstance(exact_bullet_rules, dict):
+        violations: list[str] = []
         for company_pattern, expected_count in exact_bullet_rules.items():
             pattern = str(company_pattern or "").strip()
             if not pattern:
                 continue
+            if isinstance(expected_count, bool):
+                click.secho(
+                    f"[WARNING] Ignoring invalid boolean bullet count for '{pattern}' in cv_rules.company_exact_bullets.",
+                    fg="yellow",
+                    err=True,
+                )
+                continue
             try:
                 required = int(expected_count)
             except (TypeError, ValueError):
+                click.secho(
+                    f"[WARNING] Ignoring non-integer bullet count '{expected_count}' for '{pattern}' in cv_rules.company_exact_bullets.",
+                    fg="yellow",
+                    err=True,
+                )
                 continue
+            if required < 1:
+                click.secho(
+                    f"[WARNING] Ignoring invalid bullet count {required} (< 1) for '{pattern}' in cv_rules.company_exact_bullets.",
+                    fg="yellow",
+                    err=True,
+                )
+                continue
+            if required > 8:
+                click.secho(
+                    f"[WARNING] Configured bullet count {required} for '{pattern}' exceeds WorkRole schema maximum (8).",
+                    fg="yellow",
+                    err=True,
+                )
             for role in cv_data.experience:
                 if pattern.lower() in role.company.lower() and len(role.bullets) != required:
-                    click.secho(
-                        f"[ERROR] CV layout rule violation: '{role.company}' must have exactly {required} bullets (found {len(role.bullets)}).",
-                        fg="red",
-                        err=True,
+                    violations.append(
+                        f"[ERROR] CV layout rule violation: '{role.company}' must have exactly {required} bullets (found {len(role.bullets)})."
                     )
-                    sys.exit(1)
+        if violations:
+            for msg in violations:
+                click.secho(msg, fg="red", err=True)
+            sys.exit(1)
 
     try:
         result = compile_cv(cv_data, out_path, format=fmt)
@@ -223,11 +279,7 @@ def migrate_subcmd(ctx: CareerOpsContext, dry_run: bool) -> None:
         cv_dir.mkdir(parents=True, exist_ok=True)
 
     profile_data = _load_profile_data(ctx.root)
-    candidate_slug = "candidate"
-    full_name = profile_data.get("candidate", {}).get("full_name", "")
-    if full_name:
-        first = str(full_name).strip().split()[0]
-        candidate_slug = slugify_token(first) or "candidate"
+    candidate_slug = _get_candidate_slug(profile_data)
 
     vagas = ctx.repository.list_vagas(limit=100000)
     migrated = []

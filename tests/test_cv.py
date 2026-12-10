@@ -460,3 +460,162 @@ def test_cv_render_cli_enforces_configured_company_exact_bullets(career_ops_root
     )
     assert good_res.exit_code == 0, good_res.output
     assert out_pdf.exists()
+
+
+def test_cv_render_cli_handles_null_and_whitespace_candidate_profile(career_ops_root: Path):
+    runner = CliRunner()
+    payload_file = career_ops_root / "workspace" / "staging" / "cv_null_cand.json"
+    payload_file.parent.mkdir(parents=True, exist_ok=True)
+    payload_file.write_text(json.dumps(SAMPLE_PAYLOAD), encoding="utf-8")
+
+    # Seed a tracked vaga so --vaga-id triggers candidate_slug derivation
+    runner.invoke(cli, ["--root", str(career_ops_root), "init"])
+    add_res = runner.invoke(
+        cli,
+        [
+            "--root",
+            str(career_ops_root),
+            "intake-raw",
+            "--company",
+            "Beta Inc",
+            "--role",
+            "Data Engineer",
+            "--url",
+            "https://example.com/jobs/beta-1",
+        ],
+    )
+    assert add_res.exit_code == 0, add_res.output
+    vaga_id = json.loads(add_res.output)["id"]
+
+    for profile_yaml in ("candidate:\n", "candidate:\n  full_name: '   '\n"):
+        (career_ops_root / "config" / "profile.yml").write_text(profile_yaml, encoding="utf-8")
+        res = runner.invoke(
+            cli,
+            [
+                "--root",
+                str(career_ops_root),
+                "cv",
+                "render",
+                "--payload",
+                str(payload_file),
+                "--vaga-id",
+                vaga_id,
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        expected_pdf = career_ops_root / "output" / "cv" / "001-candidate-data-engineer-beta-inc.pdf"
+        assert expected_pdf.exists()
+
+
+def test_cv_render_cli_github_fallback_and_url_normalization(career_ops_root: Path, mocker):
+    import career_ops.cv as cv_module
+
+    runner = CliRunner()
+    (career_ops_root / "config" / "profile.yml").write_text(
+        "candidate:\n  full_name: 'Jane Smith'\n  github: 'github.com/janesmith'\n",
+        encoding="utf-8",
+    )
+    spy = mocker.spy(cv_module, "compile_cv")
+    out_pdf = career_ops_root / "workspace" / "output" / "norm_test.pdf"
+
+    # 1. Whitespace github_url falls back to profile.yml candidate.github
+    p1 = json.loads(json.dumps(SAMPLE_PAYLOAD))
+    p1["contact"]["github_url"] = "   "
+    f1 = career_ops_root / "workspace" / "staging" / "cv_ws_github.json"
+    f1.parent.mkdir(parents=True, exist_ok=True)
+    f1.write_text(json.dumps(p1), encoding="utf-8")
+
+    r1 = runner.invoke(
+        cli,
+        ["--root", str(career_ops_root), "cv", "render", "--payload", str(f1), "--out", str(out_pdf)],
+    )
+    assert r1.exit_code == 0, r1.output
+    assert spy.call_args.args[0].contact.github_url == "https://github.com/janesmith"
+
+    # 2. portfolio_url containing github.com migrates to github_url and clears portfolio_url
+    p2 = json.loads(json.dumps(SAMPLE_PAYLOAD))
+    p2["contact"]["portfolio_url"] = "github.com/customuser/"
+    f2 = career_ops_root / "workspace" / "staging" / "cv_port_github.json"
+    f2.write_text(json.dumps(p2), encoding="utf-8")
+
+    r2 = runner.invoke(
+        cli,
+        ["--root", str(career_ops_root), "cv", "render", "--payload", str(f2), "--out", str(out_pdf)],
+    )
+    assert r2.exit_code == 0, r2.output
+    c2 = spy.call_args.args[0].contact
+    assert c2.github_url == "https://github.com/customuser"
+    assert c2.portfolio_url is None
+
+    # 3. Uppercase scheme + trailing slash + duplicate portfolio_url normalizes and deduplicates
+    p3 = json.loads(json.dumps(SAMPLE_PAYLOAD))
+    p3["contact"]["github_url"] = "HTTPS://github.com/janesmith/"
+    p3["contact"]["portfolio_url"] = "github.com/janesmith"
+    f3 = career_ops_root / "workspace" / "staging" / "cv_dup_github.json"
+    f3.write_text(json.dumps(p3), encoding="utf-8")
+
+    r3 = runner.invoke(
+        cli,
+        ["--root", str(career_ops_root), "cv", "render", "--payload", str(f3), "--out", str(out_pdf)],
+    )
+    assert r3.exit_code == 0, r3.output
+    c3 = spy.call_args.args[0].contact
+    assert c3.github_url == "https://github.com/janesmith"
+    assert c3.portfolio_url is None
+
+
+def test_cv_render_cli_bullet_rules_ignore_bool_and_report_all_violations(career_ops_root: Path):
+    runner = CliRunner()
+    (career_ops_root / "config" / "profile.yml").write_text(
+        (
+            "cv_rules:\n"
+            "  company_exact_bullets:\n"
+            "    'IgnoredBool': true\n"
+            "    'Acme Corp': 6\n"
+            "    'Globex': 4\n"
+        ),
+        encoding="utf-8",
+    )
+    payload_data = json.loads(json.dumps(SAMPLE_PAYLOAD))
+    payload_data.pop("summary", None)
+    payload_data["experience"] = [
+        {
+            "company": "IgnoredBool LLC",
+            "role": "Advisor",
+            "location": "Remote",
+            "start_date": "2020",
+            "end_date": "2021",
+            "bullets": ["Did things", "More things"],
+        },
+        {
+            "company": "Acme Corp",
+            "role": "Engineer",
+            "location": "Austin, TX",
+            "start_date": "2021",
+            "end_date": "2023",
+            "bullets": ["Bullet 1", "Bullet 2"],
+        },
+        {
+            "company": "Globex",
+            "role": "Lead Engineer",
+            "location": "Remote",
+            "start_date": "2023",
+            "end_date": "Present",
+            "bullets": ["Bullet A"],
+        },
+    ]
+
+    bad_file = career_ops_root / "workspace" / "staging" / "cv_multi_violations.json"
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_text(json.dumps(payload_data), encoding="utf-8")
+    out_pdf = career_ops_root / "workspace" / "output" / "multi_violations.pdf"
+
+    res = runner.invoke(
+        cli,
+        ["--root", str(career_ops_root), "cv", "render", "--payload", str(bad_file), "--out", str(out_pdf)],
+    )
+    assert res.exit_code == 1
+    assert "Ignoring invalid boolean bullet count" in res.output
+    assert "Acme Corp" in res.output
+    assert "Globex" in res.output
+    assert "IgnoredBool LLC" not in res.output

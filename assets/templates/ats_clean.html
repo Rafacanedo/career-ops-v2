@@ -125,11 +125,17 @@
     &bull; <span>{{ contact.phone }}</span>
     {% endif %}
     &bull; <span><a href="{{ contact.linkedin_url }}">LinkedIn</a></span>
-    {% if contact.github_url %}
-    &bull; <span><a href="{{ contact.github_url }}">{{ contact.github_url | replace('https://', '') | replace('http://', '') }}</a></span>
+    {% set gh_norm = (contact.github_url or '') | trim %}
+    {% set gh_norm = gh_norm.rstrip('/') %}
+    {% set gh_display = gh_norm[8:] if gh_norm.lower().startswith('https://') else (gh_norm[7:] if gh_norm.lower().startswith('http://') else gh_norm) %}
+    {% if gh_display %}
+    &bull; <span><a href="{{ gh_norm }}">{{ gh_display }}</a></span>
     {% endif %}
-    {% if contact.portfolio_url and contact.portfolio_url != contact.github_url %}
-    &bull; <span><a href="{{ contact.portfolio_url }}">{% if 'github.com' in contact.portfolio_url %}{{ contact.portfolio_url | replace('https://', '') | replace('http://', '') }}{% else %}Portfolio{% endif %}</a></span>
+    {% set port_norm = (contact.portfolio_url or '') | trim %}
+    {% set port_norm = port_norm.rstrip('/') %}
+    {% set port_display = port_norm[8:] if port_norm.lower().startswith('https://') else (port_norm[7:] if port_norm.lower().startswith('http://') else port_norm) %}
+    {% if port_display and (not gh_display or port_norm.lower() != gh_norm.lower()) %}
+    &bull; <span><a href="{{ port_norm }}">{% if 'github.com' in port_norm.lower() %}{{ port_display }}{% else %}Portfolio{% endif %}</a></span>
     {% endif %}
   </div>
 </header>

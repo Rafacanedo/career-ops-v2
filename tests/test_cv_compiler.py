@@ -91,6 +91,7 @@ def test_render_html(valid_payload):
     assert "TechCorp Solutions" in html
     assert "Professional Summary" not in html
     assert 'data-section="summary"' not in html
+    assert "Staff Engineer with 10+ years" not in html
     assert "Work Experience" in html
     assert "data-section=\"header\"" in html
     assert "data-section=\"experience\"" in html
@@ -110,6 +111,15 @@ def test_render_html_explicit_github_url(valid_payload):
     html = render_html(valid_payload)
     assert 'href="https://github.com/alexchen">github.com/alexchen</a>' in html
     assert html.count("https://github.com/alexchen") == 1
+    assert ">Portfolio<" not in html
+
+
+def test_render_html_deduplicates_github_case_and_trailing_slash(valid_payload):
+    valid_payload.contact.github_url = "HTTPS://GitHub.com/alexchen/"
+    valid_payload.contact.portfolio_url = "https://github.com/alexchen"
+    html = render_html(valid_payload)
+    assert 'href="HTTPS://GitHub.com/alexchen">GitHub.com/alexchen</a>' in html
+    assert html.lower().count("github.com/alexchen") == 2  # once in href, once in link text
     assert ">Portfolio<" not in html
 
 
@@ -146,7 +156,6 @@ def test_compile_cv_overflow_detection(valid_payload, tmp_path):
             )
         )
     valid_payload.experience = long_roles
-    valid_payload.summary = valid_payload.summary * 3  # Long summary
 
     out_pdf = tmp_path / "overflow_resume.pdf"
     with pytest.raises(CVOverflowError) as exc_info:
