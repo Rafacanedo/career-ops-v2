@@ -23,6 +23,20 @@ def cv_cmd(ctx: click.Context) -> None:
         click.echo(ctx.get_help())
 
 
+def _load_profile_data(root: Path) -> dict:
+    """Safely load config/profile.yml if present."""
+    profile_path = root / "config" / "profile.yml"
+    if not profile_path.exists():
+        return {}
+    try:
+        import yaml
+
+        data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
 @cv_cmd.command("render")
 @click.option(
     "--payload",
@@ -59,6 +73,8 @@ def render_subcmd(
     vaga_id: str | None,
 ) -> None:
     """Render a structured JSON resume payload to a verified single-page ATS PDF."""
+    profile_data = _load_profile_data(ctx.root)
+
     if out_path is None:
         if not vaga_id:
             click.secho(
@@ -74,19 +90,11 @@ def render_subcmd(
         seq = vaga.get("seq_num") or 1
         from .utils import build_cv_filename, slugify_token
 
-        candidate_slug = "rafael"
-        profile_path = ctx.root / "config" / "profile.yml"
-        if profile_path.exists():
-            try:
-                import yaml
-
-                p_data = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
-                full_name = p_data.get("candidate", {}).get("full_name", "")
-                if full_name:
-                    first = full_name.strip().split()[0]
-                    candidate_slug = slugify_token(first) or "rafael"
-            except Exception:
-                pass
+        candidate_slug = "candidate"
+        full_name = profile_data.get("candidate", {}).get("full_name", "")
+        if full_name:
+            first = str(full_name).strip().split()[0]
+            candidate_slug = slugify_token(first) or "candidate"
 
         filename = build_cv_filename(seq, candidate_slug, vaga.get("role"), vaga.get("company"))
         from .config import get_cv_output_dir
@@ -104,6 +112,43 @@ def render_subcmd(
     except Exception as exc:
         click.secho(f"[ERROR] Invalid CV payload schema: {exc}", fg="red", err=True)
         sys.exit(1)
+
+    def _normalize_url(url: str) -> str:
+        cleaned = url.strip()
+        if cleaned and not cleaned.startswith(("http://", "https://")):
+            return f"https://{cleaned}"
+        return cleaned
+
+    if not cv_data.contact.github_url:
+        if cv_data.contact.portfolio_url and "github.com" in cv_data.contact.portfolio_url.lower():
+            cv_data.contact.github_url = _normalize_url(cv_data.contact.portfolio_url)
+            cv_data.contact.portfolio_url = None
+        else:
+            github_val = str(profile_data.get("candidate", {}).get("github") or "").strip()
+            if github_val:
+                cv_data.contact.github_url = _normalize_url(github_val)
+    else:
+        cv_data.contact.github_url = _normalize_url(cv_data.contact.github_url)
+
+    cv_rules = profile_data.get("cv_rules") or {}
+    exact_bullet_rules = cv_rules.get("company_exact_bullets") if isinstance(cv_rules, dict) else None
+    if isinstance(exact_bullet_rules, dict):
+        for company_pattern, expected_count in exact_bullet_rules.items():
+            pattern = str(company_pattern or "").strip()
+            if not pattern:
+                continue
+            try:
+                required = int(expected_count)
+            except (TypeError, ValueError):
+                continue
+            for role in cv_data.experience:
+                if pattern.lower() in role.company.lower() and len(role.bullets) != required:
+                    click.secho(
+                        f"[ERROR] CV layout rule violation: '{role.company}' must have exactly {required} bullets (found {len(role.bullets)}).",
+                        fg="red",
+                        err=True,
+                    )
+                    sys.exit(1)
 
     try:
         result = compile_cv(cv_data, out_path, format=fmt)
@@ -177,19 +222,12 @@ def migrate_subcmd(ctx: CareerOpsContext, dry_run: bool) -> None:
     if not dry_run:
         cv_dir.mkdir(parents=True, exist_ok=True)
 
-    candidate_slug = "rafael"
-    profile_path = ctx.root / "config" / "profile.yml"
-    if profile_path.exists():
-        try:
-            import yaml
-
-            p_data = yaml.safe_load(profile_path.read_text(encoding="utf-8")) or {}
-            full_name = p_data.get("candidate", {}).get("full_name", "")
-            if full_name:
-                first = full_name.strip().split()[0]
-                candidate_slug = slugify_token(first) or "rafael"
-        except Exception:
-            pass
+    profile_data = _load_profile_data(ctx.root)
+    candidate_slug = "candidate"
+    full_name = profile_data.get("candidate", {}).get("full_name", "")
+    if full_name:
+        first = str(full_name).strip().split()[0]
+        candidate_slug = slugify_token(first) or "candidate"
 
     vagas = ctx.repository.list_vagas(limit=100000)
     migrated = []

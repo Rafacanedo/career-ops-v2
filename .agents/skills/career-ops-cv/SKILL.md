@@ -35,11 +35,12 @@ Use this workflow to create a custom, ATS-parseable single-page PDF version of y
 ### ✍️ 3. Build Personalized Content
 Keyword injection rules — **only reformulate real experience, never invent**:
 - Use exact vocabulary from the JD when describing existing experience.
+- **Mandatory Contact Rule:** Always include the candidate's public GitHub URL from `config/profile.yml` (`candidate.github`) in `contact.github_url` on every generated CV.
 - Experience bounds:
-  - Primary role: maximum 8 bullets (concise, high-impact metrics).
+  - **No Professional Summary:** Do NOT include a Professional Summary section (`summary` is omitted and never rendered).
+  - **Configured role bullet rules:** Respect any exact bullet counts defined under `cv_rules.company_exact_bullets` in `config/profile.yml` (enforced by `career-ops cv render`); otherwise primary role maximum 6–8 bullets.
   - Prior roles: maximum 4 bullets each.
   - Character limit: maximum 200 characters per bullet point.
-  - Summary: maximum 600 characters.
 
 ### 💾 4. Stage Structured CV Payload
 Format and write the structured JSON payload to `workspace/staging/cv_<vaga_id>.json`:
@@ -55,9 +56,9 @@ Format and write the structured JSON payload to `workspace/staging/cv_<vaga_id>.
     "phone": "+55 11 99999-9999",
     "location": "São Paulo, Brazil",
     "linkedin_url": "https://linkedin.com/in/candidate",
-    "portfolio_url": "https://github.com/candidate"
+    "github_url": "https://github.com/candidate",
+    "portfolio_url": "https://candidate.dev"
   },
-  "summary": "...",
   "experience": [
     {
       "company": "Company A",
@@ -87,7 +88,7 @@ Format and write the structured JSON payload to `workspace/staging/cv_<vaga_id>.
 ```
 
 ### 🖨️ 5. Compile PDF & Enforce Single-Page Budget
-Run the deterministic compiler via `run_command` (the output PDF path is automatically derived as `output/cv/{index:03d}-rafael-{role}-{company}.pdf` when `--vaga-id` is supplied):
+Run the deterministic compiler via `run_command` (the output PDF path is automatically derived as `output/cv/{index:03d}-{candidate}-{role}-{company}.pdf` when `--vaga-id` is supplied):
 ```bash
 career-ops cv render --payload workspace/staging/cv_<vaga_id>.json --vaga-id <vaga_id> --format <a4|letter>
 ```
@@ -110,7 +111,7 @@ When this occurs:
 ---
 ## Final Output
 Report:
-- ✅ PDF path: `output/cv/{index:03d}-rafael-{role}-{company}.pdf`
+- ✅ PDF path: `output/cv/{index:03d}-{candidate}-{role}-{company}.pdf`
 - 📄 Page count: 1 page (guaranteed)
 - 🔑 Top ATS keywords injected
 - 📊 SQLite tracker status updated

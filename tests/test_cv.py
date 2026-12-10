@@ -190,12 +190,12 @@ def test_cv_render_cli_auto_derives_human_readable_name(career_ops_root: Path):
     res_json = json.loads(res.output)
     assert res_json["status"] == "success"
 
-    # Expected slug: 001-rafael-senior-data-analytics-engineer-cpp-nubank.pdf
+    # Expected slug: 001-candidate-senior-data-analytics-engineer-cpp-nubank.pdf
     expected_pdf = (
         career_ops_root
         / "output"
         / "cv"
-        / "001-rafael-senior-data-analytics-engineer-cpp-nubank.pdf"
+        / "001-candidate-senior-data-analytics-engineer-cpp-nubank.pdf"
     )
     assert expected_pdf.exists()
     assert res_json["pdf_path"] == str(expected_pdf)
@@ -206,7 +206,7 @@ def test_cv_render_cli_auto_derives_human_readable_name(career_ops_root: Path):
     show_data = json.loads(show_res.output)
     assert show_data["cv_pdf_path"] in (
         str(expected_pdf),
-        "output/cv/001-rafael-senior-data-analytics-engineer-cpp-nubank.pdf",
+        "output/cv/001-candidate-senior-data-analytics-engineer-cpp-nubank.pdf",
     )
 
 
@@ -269,7 +269,7 @@ def test_cv_render_cli_title_mutation_cleans_up_old_pdf(career_ops_root: Path):
         ],
     )
     assert res1.exit_code == 0
-    old_pdf = career_ops_root / "output" / "cv" / "001-rafael-data-engineer-stripe.pdf"
+    old_pdf = career_ops_root / "output" / "cv" / "001-candidate-data-engineer-stripe.pdf"
     assert old_pdf.exists()
 
     # 2. Mutate role title in SQLite
@@ -297,7 +297,7 @@ def test_cv_render_cli_title_mutation_cleans_up_old_pdf(career_ops_root: Path):
         career_ops_root
         / "output"
         / "cv"
-        / "001-rafael-staff-data-architect-stripe.pdf"
+        / "001-candidate-staff-data-architect-stripe.pdf"
     )
     assert new_pdf.exists()
     # Old PDF should be unlinked
@@ -352,7 +352,7 @@ def test_cv_migrate_legacy_files(career_ops_root: Path):
     assert mig_json["status"] == "success"
     assert mig_json["migrated_count"] == 1
 
-    expected_cv = career_ops_root / "output" / "cv" / "001-rafael-senior-ai-engineer-factored.pdf"
+    expected_cv = career_ops_root / "output" / "cv" / "001-candidate-senior-ai-engineer-factored.pdf"
     assert expected_cv.exists()
     assert not legacy_pdf.exists()
 
@@ -360,4 +360,103 @@ def test_cv_migrate_legacy_files(career_ops_root: Path):
     show_res = runner.invoke(cli, ["--root", str(career_ops_root), "show", vaga_id])
     assert show_res.exit_code == 0
     show_data = json.loads(show_res.output)
-    assert show_data["cv_pdf_path"] == "output/cv/001-rafael-senior-ai-engineer-factored.pdf"
+    assert show_data["cv_pdf_path"] == "output/cv/001-candidate-senior-ai-engineer-factored.pdf"
+
+
+def test_cv_render_cli_auto_injects_github_from_profile(career_ops_root: Path, mocker):
+    import career_ops.cv as cv_module
+
+    runner = CliRunner()
+    (career_ops_root / "config" / "profile.yml").write_text(
+        "candidate:\n  full_name: 'Jane Smith'\n  github: 'github.com/janesmith'\n",
+        encoding="utf-8",
+    )
+    payload_file = career_ops_root / "workspace" / "staging" / "cv_no_github.json"
+    payload_file.parent.mkdir(parents=True, exist_ok=True)
+    payload_file.write_text(json.dumps(SAMPLE_PAYLOAD), encoding="utf-8")
+    out_pdf = career_ops_root / "workspace" / "output" / "resume_with_github.pdf"
+
+    spy = mocker.spy(cv_module, "compile_cv")
+
+    result = runner.invoke(
+        cli,
+        [
+            "--root",
+            str(career_ops_root),
+            "cv",
+            "render",
+            "--payload",
+            str(payload_file),
+            "--out",
+            str(out_pdf),
+            "--format",
+            "a4",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert out_pdf.exists()
+    assert spy.call_count == 1
+    passed_payload = spy.call_args.args[0]
+    assert passed_payload.contact.github_url == "https://github.com/janesmith"
+
+
+def test_cv_render_cli_enforces_configured_company_exact_bullets(career_ops_root: Path):
+    runner = CliRunner()
+    (career_ops_root / "config" / "profile.yml").write_text(
+        "cv_rules:\n  company_exact_bullets:\n    'Acme Corp': 6\n",
+        encoding="utf-8",
+    )
+    payload_data = json.loads(json.dumps(SAMPLE_PAYLOAD))
+    payload_data.pop("summary", None)
+    payload_data["experience"] = [
+        {
+            "company": "Acme Corp",
+            "role": "Analytics Data Engineer",
+            "location": "Austin, TX",
+            "start_date": "Jan 2025",
+            "end_date": "Present",
+            "bullets": [f"Bullet {i}" for i in range(5)],
+        }
+    ]
+
+    bad_payload_file = career_ops_root / "workspace" / "staging" / "cv_acme_5.json"
+    bad_payload_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_payload_file.write_text(json.dumps(payload_data), encoding="utf-8")
+    out_pdf = career_ops_root / "workspace" / "output" / "acme.pdf"
+
+    bad_res = runner.invoke(
+        cli,
+        [
+            "--root",
+            str(career_ops_root),
+            "cv",
+            "render",
+            "--payload",
+            str(bad_payload_file),
+            "--out",
+            str(out_pdf),
+        ],
+    )
+    assert bad_res.exit_code == 1
+    assert "Acme Corp" in bad_res.output
+    assert "exactly 6 bullets" in bad_res.output
+
+    payload_data["experience"][0]["bullets"].append("Bullet 5")
+    good_payload_file = career_ops_root / "workspace" / "staging" / "cv_acme_6.json"
+    good_payload_file.write_text(json.dumps(payload_data), encoding="utf-8")
+
+    good_res = runner.invoke(
+        cli,
+        [
+            "--root",
+            str(career_ops_root),
+            "cv",
+            "render",
+            "--payload",
+            str(good_payload_file),
+            "--out",
+            str(out_pdf),
+        ],
+    )
+    assert good_res.exit_code == 0, good_res.output
+    assert out_pdf.exists()

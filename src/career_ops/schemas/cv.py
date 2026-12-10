@@ -9,6 +9,7 @@ class ContactInfo(BaseModel):
     phone: Optional[str] = None
     location: str
     linkedin_url: str
+    github_url: Optional[str] = None
     portfolio_url: Optional[str] = None
 
 
@@ -42,7 +43,7 @@ class CVPayload(BaseModel):
     name: str = Field(..., max_length=100)
     headline: str = Field(..., max_length=120)
     contact: ContactInfo
-    summary: str = Field(..., max_length=650)
+    summary: Optional[str] = Field(default=None, max_length=650)
     experience: List[WorkRole] = Field(..., max_length=4)
     skills: Dict[str, List[str]]
     education: List[EducationEntry] = Field(default_factory=list)

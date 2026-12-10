@@ -65,3 +65,8 @@ location:
   visa_status: "No sponsorship needed"
   # For remote roles outside your country:
   # onsite_availability: "1 week/month in any city"
+
+# Optional CV layout validation rules enforced by `career-ops cv render`
+# cv_rules:
+#   company_exact_bullets:
+#     "Primary Employer": 6

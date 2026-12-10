@@ -66,10 +66,6 @@
     letter-spacing: 0.4px;
     color: #000000;
   }
-  .summary-text {
-    text-align: justify;
-    margin-bottom: 4px;
-  }
   .role-header {
     display: flex;
     justify-content: space-between;
@@ -129,18 +125,16 @@
     &bull; <span>{{ contact.phone }}</span>
     {% endif %}
     &bull; <span><a href="{{ contact.linkedin_url }}">LinkedIn</a></span>
-    {% if contact.portfolio_url %}
-    &bull; <span><a href="{{ contact.portfolio_url }}">Portfolio</a></span>
+    {% if contact.github_url %}
+    &bull; <span><a href="{{ contact.github_url }}">{{ contact.github_url | replace('https://', '') | replace('http://', '') }}</a></span>
+    {% endif %}
+    {% if contact.portfolio_url and contact.portfolio_url != contact.github_url %}
+    &bull; <span><a href="{{ contact.portfolio_url }}">{% if 'github.com' in contact.portfolio_url %}{{ contact.portfolio_url | replace('https://', '') | replace('http://', '') }}{% else %}Portfolio{% endif %}</a></span>
     {% endif %}
   </div>
 </header>
 
 <main>
-  <section data-section="summary">
-    <h2>{% if lang == 'pt-br' %}Resumo Profissional{% else %}Professional Summary{% endif %}</h2>
-    <p class="summary-text">{{ summary }}</p>
-  </section>
-
   <section data-section="experience">
     <h2>{% if lang == 'pt-br' %}Experiência Profissional{% else %}Work Experience{% endif %}</h2>
     {% for role in experience %}

@@ -66,5 +66,5 @@ class TestDeliverableFilenames:
         assert fname_single == "003-data-engineer-artefact.md"
 
     def test_build_cv_filename(self) -> None:
-        cv_name = build_cv_filename(62, "rafael", "Senior AI Engineer", "Factored")
-        assert cv_name == "062-rafael-senior-ai-engineer-factored.pdf"
+        cv_name = build_cv_filename(62, "alex", "Senior AI Engineer", "Factored")
+        assert cv_name == "062-alex-senior-ai-engineer-factored.pdf"

@@ -89,9 +89,28 @@ def test_render_html(valid_payload):
     html = render_html(valid_payload)
     assert "Alex Chen" in html
     assert "TechCorp Solutions" in html
-    assert "Professional Summary" in html
+    assert "Professional Summary" not in html
+    assert 'data-section="summary"' not in html
+    assert "Work Experience" in html
     assert "data-section=\"header\"" in html
     assert "data-section=\"experience\"" in html
+
+
+def test_render_html_without_summary(valid_payload):
+    valid_payload.summary = None
+    html = render_html(valid_payload)
+    assert "Professional Summary" not in html
+    assert 'data-section="summary"' not in html
+    assert "Work Experience" in html
+
+
+def test_render_html_explicit_github_url(valid_payload):
+    valid_payload.contact.github_url = "https://github.com/alexchen"
+    # Even if portfolio_url equals github_url, it should not duplicate or render as "Portfolio"
+    html = render_html(valid_payload)
+    assert 'href="https://github.com/alexchen">github.com/alexchen</a>' in html
+    assert html.count("https://github.com/alexchen") == 1
+    assert ">Portfolio<" not in html
 
 
 def test_compile_cv_success(valid_payload, tmp_path):

@@ -50,7 +50,7 @@ For each question, refine the existing **Section G** draft answers using the **G
 
 | Question Type | Framework |
 |---|---|
-| Why this role? | The role responsibilities map to Rafael's real SQL, Python, dbt, analytics, automation, or business-partner work. |
+| Why this role? | The role responsibilities map to the candidate's real SQL, Python, dbt, analytics, automation, or business-partner work. |
 | Why this company? | Strong company, interesting market, practical growth opportunity, product/category relevance, or credible culture fit. |
 | Relevant experience? | One quantified proof point, then why it transfers to the role. |
 | Good fit? | Skillset plus working style: ownership, complexity, high standards, remote execution. |
